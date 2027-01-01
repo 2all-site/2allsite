@@ -55,8 +55,15 @@ function chrome() {
 let tok = 0, last = '';
 async function route() {
   const my = ++tok; V.cleanup();
+  if (/[#&](access_token|error_description|error_code)=/.test(location.hash)) {   // coming back from the confirmation email
+    const failed = /error_description=|error_code=/.test(location.hash);
+    history.replaceState(null, '', location.pathname + location.search + '#/');
+    if (failed) toast(t('link_expired'));
+    await reload();
+  }
   const main = $('#main'); const { parts, q } = parseHash(); const name = parts[0] || '';
   if (!ready) { main.innerHTML = V.setup().html; return; }
+  if (ctx.user && !ctx.profile && !['signup', 'terms', 'privacy'].includes(name)) { location.hash = '#/signup'; return; }
   if (ctx.profile && ctx.profile.age_group !== 'adult' && ADULT_ONLY.includes(name)) { location.hash = '#/learn'; return; }
   let res;
   try { main.setAttribute('aria-busy', 'true'); res = ctx.profile && ctx.profile.status === 'suspended' && !['', 'terms', 'privacy'].includes(name) ? V.suspended() : await (R[name] || V.notFound)(parts, q, ctx); }

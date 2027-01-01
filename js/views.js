@@ -263,6 +263,7 @@ export async function learn(parts, q, ctx) {
 /* ---------------- auth ---------------- */
 export async function signup(parts, q, ctx) {
   if (ctx.user && ctx.profile) return redirect('#/');
+  const resume = !!ctx.user && !ctx.profile;   // signed in (e.g. confirmed the email on another device) but details not saved yet
   const st = { birthdate: '', age: 0 };
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -271,21 +272,22 @@ export async function signup(parts, q, ctx) {
       const box = $('#sc', root);
       const bar = (n) => `<div class="steps" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
       const s1 = () => {
-        box.innerHTML = `${bar(1)}<h1 style="font-size:28px">${t('su_h')}</h1><p class="mu">${t('su_p')}</p><form class="fr" id="f1" style="margin-top:14px"><div><label for="bd">${t('birthdate')}</label><input id="bd" type="date" max="${today}" min="1920-01-01" required value="${esc(st.birthdate)}"></div><div class="n">${ic('lock')}<span>${t('age_note')}</span></div><p class="err" id="e1"></p><button class="btn p">${t('continue')}</button><p class="mu sm" style="margin:0">${t('have_acc')} <a href="#/login">${t('login')}</a></p></form>`;
+        box.innerHTML = `${bar(1)}<h1 style="font-size:28px">${t('su_h')}</h1><p class="mu">${resume ? t('resume_p') : t('su_p')}</p><form class="fr" id="f1" style="margin-top:14px"><div><label for="bd">${t('birthdate')}</label><input id="bd" type="date" max="${today}" min="1920-01-01" required value="${esc(st.birthdate)}"></div><div class="n">${ic('lock')}<span>${t('age_note')}</span></div><p class="err" id="e1"></p><button class="btn p">${t('continue')}</button><p class="mu sm" style="margin:0">${t('have_acc')} <a href="#/login">${t('login')}</a></p></form>`;
         $('#f1', box).onsubmit = (e) => { e.preventDefault(); st.birthdate = $('#bd').value; st.age = ageOf(st.birthdate); if (st.age < 11) { $('#e1').textContent = t('too_young'); return; } if (st.age > 100) { $('#e1').textContent = t('err_generic'); return; } if (st.age < 18 && !CONFIG.ENABLE_MINORS) { $('#e1').textContent = t('minors_soon'); return; } s2(); };
       };
       const s2 = () => {
         const minor = st.age < 18;
-        box.innerHTML = `${bar(2)}<h1 style="font-size:28px">${t('su2_h')}</h1><form class="fr" id="f2" style="margin-top:14px"><div><label for="nm">${t(minor ? 'nickname' : 'full_name')}</label><input id="nm" type="text" maxlength="40" required autocomplete="nickname">${minor ? `<div class="hint">${t('nickname_hint')}</div>` : ''}</div><div><label for="em">${t('email')}</label><input id="em" type="email" required autocomplete="email"></div><div><label for="pw">${t('password')}</label><input id="pw" type="password" minlength="8" required autocomplete="new-password"><div class="hint">${t('pw_hint')}</div></div>
+        box.innerHTML = `${bar(2)}<h1 style="font-size:28px">${t('su2_h')}</h1><form class="fr" id="f2" style="margin-top:14px"><div><label for="nm">${t(minor ? 'nickname' : 'full_name')}</label><input id="nm" type="text" maxlength="40" required autocomplete="nickname">${minor ? `<div class="hint">${t('nickname_hint')}</div>` : ''}</div>${resume ? '' : `<div><label for="em">${t('email')}</label><input id="em" type="email" required autocomplete="email"></div><div><label for="pw">${t('password')}</label><input id="pw" type="password" minlength="8" required autocomplete="new-password"><div class="hint">${t('pw_hint')}</div></div>`}
 ${minor ? (CONFIG.PARENT_APPROVAL_REQUIRED ? `<div><label for="pe">${t('parent_email')}</label><input id="pe" type="email" required><div class="hint">${t('parent_hint')}</div></div>` : `<label class="chk" style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="pk" type="checkbox" required style="width:20px;height:20px;margin-top:3px"><span>${t('pk_label')}</span></label>`) : `<div><label for="rl">${t('i_am')}</label><select id="rl"><option value="client">${t('role_client')}</option><option value="freelancer">${t('role_free')}</option></select></div>`}
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="tc" type="checkbox" required style="width:20px;height:20px;margin-top:3px"><span>${t(minor ? 'agree' : 'agree_adult')} <a href="#/terms" target="_blank">${t('terms')}</a> · <a href="#/privacy" target="_blank">${t('privacy')}</a></span></label><p class="err" id="e2" role="alert"></p><button class="btn p">${t('create_acc')}</button><button type="button" class="btn g" id="bk">${t('back')}</button></form>`;
         $('#bk', box).onclick = s1;
         $('#f2', box).onsubmit = async (e) => {
           e.preventDefault(); const b = $('button.p', box); b.disabled = true; $('#e2').textContent = '';
-          const em = $('#em').value.trim().toLowerCase(), pe = minor && CONFIG.PARENT_APPROVAL_REQUIRED ? $('#pe').value.trim().toLowerCase() : '';
+          const em = resume ? String(ctx.user.email || '').toLowerCase() : $('#em').value.trim().toLowerCase(), pe = minor && CONFIG.PARENT_APPROVAL_REQUIRED ? $('#pe').value.trim().toLowerCase() : '';
           if (pe && pe === em) { $('#e2').textContent = t('parent_same'); b.disabled = false; return; }
           const prof = { name: $('#nm').value.trim(), birthdate: st.birthdate, role: minor ? 'member' : $('#rl').value, parentEmail: pe, parentKnows: minor && !CONFIG.PARENT_APPROVAL_REQUIRED ? $('#pk').checked : false, terms: CONFIG.TERMS_VERSION };
           try {
+            if (resume) { await api.createProfile(prof); await ctx.reload(); location.hash = minor ? '#/learn' : '#/'; return; }
             const r = await api.signUp(em, $('#pw').value);
             if (r.user && r.user.identities && r.user.identities.length === 0) throw new Error(t('email_taken'));
             if (r.session) { await api.createProfile(prof); await ctx.reload(); location.hash = minor ? '#/learn' : '#/'; return; }
